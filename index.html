@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>나의 칸반 할일 보드</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --col: #ebecf0;
+    --card: #ffffff;
+    --text: #172b4d;
+    --muted: #6b778c;
+    --accent: #3b82f6;
+    --border: #dfe1e6;
+    --high: #ef4444;
+    --mid: #f59e0b;
+    --low: #10b981;
+  }
+  body.dark {
+    --bg: #1e1f22;
+    --col: #2b2d31;
+    --card: #383a40;
+    --text: #e6e6e6;
+    --muted: #a0a4ab;
+    --border: #44464d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 24px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 22px; margin: 0 auto 0 0; }
+  header input[type="search"] {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+    min-width: 200px;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 12px;
+  }
+  button:hover { filter: brightness(0.95); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(260px, 1fr));
+    gap: 16px;
+    padding: 0 24px 24px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .board { grid-template-columns: 1fr; }
+  }
+  .column {
+    background: var(--col);
+    border-radius: 12px;
+    padding: 12px;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+  }
+  .column-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-weight: 700;
+  }
+  .column-header .count {
+    background: var(--card);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+  .cards { flex: 1; min-height: 60px; display: flex; flex-direction: column; gap: 8px; border-radius: 8px; transition: background .15s; }
+  .cards.drag-over { background: rgba(59,130,246,.12); outline: 2px dashed var(--accent); }
+
+  .card {
+    background: var(--card);
+    border-radius: 8px;
+    padding: 10px 12px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.12);
+    cursor: grab;
+    border-left: 4px solid var(--low);
+    position: relative;
+  }
+  .card.high { border-left-color: var(--high); }
+  .card.mid { border-left-color: var(--mid); }
+  .card.dragging { opacity: .4; }
+  .card .title { font-weight: 600; word-break: break-word; padding-right: 48px; }
+  .card .desc { color: var(--muted); font-size: 13px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  .card .meta { display: flex; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .card .meta .overdue { color: var(--high); font-weight: 700; }
+  .card .actions { position: absolute; top: 6px; right: 6px; display: none; gap: 2px; }
+  .card:hover .actions { display: flex; }
+  .card .actions button { padding: 2px 6px; font-size: 12px; border: none; background: transparent; }
+  .column.done .card .title { text-decoration: line-through; color: var(--muted); }
+
+  .add-btn { margin-top: 10px; width: 100%; background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
+
+  /* 모달 */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45);
+    display: none; align-items: center; justify-content: center; z-index: 10;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: var(--card); color: var(--text);
+    border-radius: 12px; padding: 20px; width: min(440px, 92vw);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .modal h2 { margin: 0 0 4px; font-size: 18px; }
+  .modal label { font-size: 13px; color: var(--muted); }
+  .modal input, .modal textarea, .modal select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 8px; font: inherit; background: var(--bg); color: var(--text);
+  }
+  .modal textarea { min-height: 80px; resize: vertical; }
+  .modal .row { display: flex; gap: 10px; }
+  .modal .row > div { flex: 1; }
+  .modal .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📋 나의 칸반 보드</h1>
+  <input type="search" id="search" placeholder="🔍 할일 검색...">
+  <button id="exportBtn" title="JSON 파일로 백업">💾 내보내기</button>
+  <button id="importBtn" title="JSON 백업 불러오기">📂 불러오기</button>
+  <input type="file" id="importFile" accept=".json" hidden>
+  <button id="themeBtn" title="다크 모드 전환">🌙</button>
+</header>
+
+<main class="board" id="board"></main>
+
+<div class="modal-bg" id="modalBg">
+  <form class="modal" id="form">
+    <h2 id="modalTitle">새 할일</h2>
+    <div>
+      <label for="fTitle">제목 *</label>
+      <input id="fTitle" required maxlength="100" autocomplete="off">
+    </div>
+    <div>
+      <label for="fDesc">메모</label>
+      <textarea id="fDesc"></textarea>
+    </div>
+    <div class="row">
+      <div>
+        <label for="fPriority">우선순위</label>
+        <select id="fPriority">
+          <option value="low">🟢 낮음</option>
+          <option value="mid">🟡 보통</option>
+          <option value="high">🔴 높음</option>
+        </select>
+      </div>
+      <div>
+        <label for="fDue">마감일</label>
+        <input type="date" id="fDue">
+      </div>
+    </div>
+    <div>
+      <label for="fStatus">상태</label>
+      <select id="fStatus"></select>
+    </div>
+    <div class="buttons">
+      <button type="button" id="cancelBtn">취소</button>
+      <button type="submit" class="primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<script>
+const STORAGE_KEY = 'kanban-todo-v1';
+const COLUMNS = [
+  { id: 'todo',  name: '할 일',   color: '#94a3b8' },
+  { id: 'doing', name: '진행 중', color: '#3b82f6' },
+  { id: 'done',  name: '완료',    color: '#10b981' },
+];
+const PRIORITY_LABEL = { low: '낮음', mid: '보통', high: '높음' };
+
+let tasks = load();
+let editingId = null;
+let searchText = '';
+
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (Array.isArray(data)) return data;
+  } catch (e) {}
+  // 처음 실행 시 예시 카드
+  return [
+    { id: uid(), title: '칸반 보드 사용해보기', desc: '카드를 드래그해서 다른 칸으로 옮겨보세요.', priority: 'mid', due: '', status: 'todo', created: Date.now() },
+    { id: uid(), title: '카드에 마우스를 올려보세요', desc: '✏️ 수정 / 🗑️ 삭제 버튼이 나타납니다.', priority: 'low', due: '', status: 'doing', created: Date.now() },
+  ];
+}
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }
+  catch (e) { console.warn('저장 실패:', e); }
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function render() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  const q = searchText.trim().toLowerCase();
+  const today = todayStr();
+
+  COLUMNS.forEach(col => {
+    const colTasks = tasks.filter(t => t.status === col.id &&
+      (!q || t.title.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q)));
+
+    const colEl = document.createElement('section');
+    colEl.className = 'column ' + col.id;
+    colEl.innerHTML = `
+      <div class="column-header">
+        <span><span class="dot" style="background:${col.color}"></span>${col.name}</span>
+        <span class="count">${colTasks.length}</span>
+      </div>
+      <div class="cards" data-status="${col.id}"></div>
+      <button class="add-btn" data-add="${col.id}">+ 할일 추가</button>`;
+
+    const list = colEl.querySelector('.cards');
+    colTasks.forEach(t => {
+      const card = document.createElement('div');
+      card.className = 'card ' + t.priority;
+      card.draggable = true;
+      card.dataset.id = t.id;
+      const overdue = t.due && t.status !== 'done' && t.due < today;
+      card.innerHTML = `
+        <div class="actions">
+          <button data-edit="${t.id}" title="수정">✏️</button>
+          <button data-del="${t.id}" title="삭제">🗑️</button>
+        </div>
+        <div class="title">${esc(t.title)}</div>
+        ${t.desc ? `<div class="desc">${esc(t.desc)}</div>` : ''}
+        <div class="meta">
+          <span>우선순위: ${PRIORITY_LABEL[t.priority]}</span>
+          ${t.due ? `<span class="${overdue ? 'overdue' : ''}">📅 ${t.due}${overdue ? ' (지남)' : ''}</span>` : ''}
+        </div>`;
+      card.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', t.id);
+        card.classList.add('dragging');
+      });
+      card.addEventListener('dragend', () => card.classList.remove('dragging'));
+      card.addEventListener('dblclick', () => openModal(t.id));
+      list.appendChild(card);
+    });
+
+    list.addEventListener('dragover', e => {
+      e.preventDefault();
+      list.classList.add('drag-over');
+    });
+    list.addEventListener('dragleave', e => {
+      if (!list.contains(e.relatedTarget)) list.classList.remove('drag-over');
+    });
+    list.addEventListener('drop', e => {
+      e.preventDefault();
+      list.classList.remove('drag-over');
+      const id = e.dataTransfer.getData('text/plain');
+      const task = tasks.find(x => x.id === id);
+      if (!task) return;
+
+      // 드롭 위치에 맞게 순서 조정
+      const after = [...list.querySelectorAll('.card:not(.dragging)')].find(c => {
+        const r = c.getBoundingClientRect();
+        return e.clientY < r.top + r.height / 2;
+      });
+      tasks = tasks.filter(x => x.id !== id);
+      task.status = col.id;
+      if (after) {
+        const idx = tasks.findIndex(x => x.id === after.dataset.id);
+        tasks.splice(idx, 0, task);
+      } else {
+        tasks.push(task);
+      }
+      save();
+      render();
+    });
+
+    board.appendChild(colEl);
+  });
+}
+
+// 클릭 이벤트 (위임)
+document.getElementById('board').addEventListener('click', e => {
+  const add = e.target.closest('[data-add]');
+  const edit = e.target.closest('[data-edit]');
+  const del = e.target.closest('[data-del]');
+  if (add) openModal(null, add.dataset.add);
+  if (edit) openModal(edit.dataset.edit);
+  if (del) {
+    const t = tasks.find(x => x.id === del.dataset.del);
+    if (t && confirm(`"${t.title}" 할일을 삭제할까요?`)) {
+      tasks = tasks.filter(x => x.id !== t.id);
+      save();
+      render();
+    }
+  }
+});
+
+// 모달
+const modalBg = document.getElementById('modalBg');
+const fStatus = document.getElementById('fStatus');
+fStatus.innerHTML = COLUMNS.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+function openModal(id, status = 'todo') {
+  editingId = id;
+  const t = id ? tasks.find(x => x.id === id) : null;
+  document.getElementById('modalTitle').textContent = t ? '할일 수정' : '새 할일';
+  document.getElementById('fTitle').value = t ? t.title : '';
+  document.getElementById('fDesc').value = t ? t.desc : '';
+  document.getElementById('fPriority').value = t ? t.priority : 'mid';
+  document.getElementById('fDue').value = t ? t.due : '';
+  fStatus.value = t ? t.status : status;
+  modalBg.classList.add('open');
+  setTimeout(() => document.getElementById('fTitle').focus(), 0);
+}
+function closeModal() { modalBg.classList.remove('open'); editingId = null; }
+
+document.getElementById('cancelBtn').onclick = closeModal;
+modalBg.addEventListener('mousedown', e => { if (e.target === modalBg) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+document.getElementById('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const data = {
+    title: document.getElementById('fTitle').value.trim(),
+    desc: document.getElementById('fDesc').value.trim(),
+    priority: document.getElementById('fPriority').value,
+    due: document.getElementById('fDue').value,
+    status: fStatus.value,
+  };
+  if (!data.title) return;
+  if (editingId) {
+    Object.assign(tasks.find(x => x.id === editingId), data);
+  } else {
+    tasks.push({ id: uid(), created: Date.now(), ...data });
+  }
+  save();
+  closeModal();
+  render();
+});
+
+// 검색
+document.getElementById('search').addEventListener('input', e => {
+  searchText = e.target.value;
+  render();
+});
+
+// 내보내기 / 불러오기
+document.getElementById('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(tasks, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `kanban-backup-${todayStr()}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
+document.getElementById('importFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw new Error();
+      if (confirm('현재 보드를 불러온 데이터로 바꿀까요?')) {
+        tasks = data.filter(t => t && t.title).map(t => ({
+          id: t.id || uid(), title: String(t.title), desc: String(t.desc || ''),
+          priority: ['low', 'mid', 'high'].includes(t.priority) ? t.priority : 'mid',
+          due: t.due || '', status: COLUMNS.some(c => c.id === t.status) ? t.status : 'todo',
+          created: t.created || Date.now(),
+        }));
+        save();
+        render();
+      }
+    } catch { alert('올바른 백업 파일이 아닙니다.'); }
+    e.target.value = '';
+  };
+  reader.readAsText(file);
+});
+
+// 다크 모드
+const themeBtn = document.getElementById('themeBtn');
+function applyTheme(dark) {
+  document.body.classList.toggle('dark', dark);
+  themeBtn.textContent = dark ? '☀️' : '🌙';
+  try { localStorage.setItem('kanban-theme', dark ? 'dark' : 'light'); } catch (e) {}
+}
+let savedTheme = null;
+try { savedTheme = localStorage.getItem('kanban-theme'); } catch (e) {}
+applyTheme(savedTheme === 'dark');
+themeBtn.onclick = () => applyTheme(!document.body.classList.contains('dark'));
+
+render();
+</script>
+</body>
+</html>
